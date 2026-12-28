@@ -1,0 +1,138 @@
+name: flashsale
+
+x-postgres: &postgres
+  image: postgres:17-alpine
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+    interval: 3s
+    retries: 20
+
+x-service: &service
+  restart: unless-stopped
+  stop_grace_period: 10s
+  ulimits:
+    nofile: 65536
+
+x-healthcheck: &hc
+  interval: 5s
+  timeout: 3s
+  retries: 10
+
+services:
+  inventory-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: inventory
+      POSTGRES_DB: inventory_db
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flashsale_dev}
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["inventory-data:/var/lib/postgresql/data"]
+
+  order-db:
+    <<: *postgres
+    environment:
+      POSTGRES_USER: orders
+      POSTGRES_DB: order_db
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flashsale_dev}
+    ports: ["127.0.0.1:5434:5432"]
+    volumes: ["order-data:/var/lib/postgresql/data"]
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always", "--maxmemory-policy", "noeviction"]
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: ["redis-data:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  redpanda:
+    image: redpandadata/redpanda:v24.3.1
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+    ports: ["127.0.0.1:19092:19092"]
+    volumes: ["redpanda-data:/var/lib/redpanda/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 5s
+      retries: 20
+
+  redpanda-init:
+    image: redpandadata/redpanda:v24.3.1
+    depends_on:
+      redpanda: {condition: service_healthy}
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["rpk topic create orders.events orders.events.dlq -p 6 -X brokers=redpanda:9092 || rpk topic describe orders.events -X brokers=redpanda:9092"]
+
+  inventory-service:
+    <<: *service
+    build: {context: ., dockerfile: deployments/Dockerfile, args: {SERVICE: inventory-service}}
+    environment: {PORT: "8081", DB_ADDR: "inventory-db:5432", REDIS_ADDR: "redis:6379", KAFKA_ADDR: "redpanda:9092"}
+    depends_on:
+      inventory-db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      redpanda-init: {condition: service_completed_successfully}
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/health"]
+
+  order-service:
+    <<: *service
+    build: {context: ., dockerfile: deployments/Dockerfile, args: {SERVICE: order-service}}
+    environment: {PORT: "8082", DB_ADDR: "order-db:5432", REDIS_ADDR: "redis:6379", KAFKA_ADDR: "redpanda:9092"}
+    depends_on:
+      order-db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      redpanda-init: {condition: service_completed_successfully}
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8082/health"]
+
+  api-gateway:
+    <<: *service
+    build: {context: ., dockerfile: deployments/Dockerfile, args: {SERVICE: api-gateway}}
+    environment: {PORT: "8080", REDIS_ADDR: "redis:6379", INVENTORY_URL: "http://inventory-service:8081", ORDER_URL: "http://order-service:8082"}
+    ports: ["8080:8080"]
+    depends_on:
+      inventory-service: {condition: service_healthy}
+      order-service: {condition: service_healthy}
+    healthcheck:
+      <<: *hc
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+
+  migrate-inventory:
+    image: migrate/migrate:v4.18.1
+    profiles: ["tools"]
+    volumes: ["./services/inventory-service/migrations:/migrations:ro"]
+    command: ["-path=/migrations", "-database=postgres://inventory:${POSTGRES_PASSWORD:-flashsale_dev}@inventory-db:5432/inventory_db?sslmode=disable", "up"]
+    depends_on:
+      inventory-db: {condition: service_healthy}
+
+  migrate-order:
+    image: migrate/migrate:v4.18.1
+    profiles: ["tools"]
+    volumes: ["./services/order-service/migrations:/migrations:ro"]
+    command: ["-path=/migrations", "-database=postgres://orders:${POSTGRES_PASSWORD:-flashsale_dev}@order-db:5432/order_db?sslmode=disable", "up"]
+    depends_on:
+      order-db: {condition: service_healthy}
+
+  k6:
+    image: grafana/k6:1.0.0
+    profiles: ["tools"]
+    ulimits:
+      nofile: 65536
+    volumes: ["./load-tests:/scripts:ro"]
+    environment: {BASE_URL: "http://api-gateway:8080"}
+    command: ["run", "/scripts/flashsale_spike.js"]
+
+volumes:
+  inventory-data:
+  order-data:
+  redis-data:
+  redpanda-data:
