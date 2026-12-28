@@ -36,6 +36,59 @@ func (r OrderRepo) Save(ctx context.Context, o domain.Order) error {
 	return err
 }
 
+func (r OrderRepo) Pay(ctx context.Context, id, userID string) (bool, error) {
+	tag, err := r.DB.Exec(ctx, `UPDATE orders SET status = 'PAID', updated_at = now()
+		WHERE id::text = $1 AND user_id = $2 AND status = 'PENDING_PAYMENT' AND expires_at > now()`, id, userID)
+	return tag.RowsAffected() == 1, err
+}
+
+// Satu statement: perubahan status dan outbox berhasil atau gagal bersama.
+const cancelSQL = `
+WITH c AS (
+	UPDATE orders SET status = 'CANCELLED', updated_at = now()
+	WHERE status = 'PENDING_PAYMENT' AND id IN (%s)
+	RETURNING id, user_id, flash_sale_id
+)
+INSERT INTO outbox (aggregate_id, event_type, payload)
+SELECT c.id, 'OrderCancelled', jsonb_build_object(
+	'event_id', c.id::text || ':cancelled', 'type', 'OrderCancelled', 'order_id', c.id,
+	'user_id', c.user_id, 'flash_sale_id', c.flash_sale_id, 'product_id', i.product_id,
+	'quantity', i.quantity, 'unit_price', i.unit_price)
+FROM c JOIN order_items i ON i.order_id = c.id`
+
+func (r OrderRepo) Cancel(ctx context.Context, id, userID string) (bool, error) {
+	tag, err := r.DB.Exec(ctx, fmt.Sprintf(cancelSQL,
+		`SELECT id FROM orders WHERE id::text = $1 AND user_id = $2`), id, userID)
+	return tag.RowsAffected() > 0, err
+}
+
+func (r OrderRepo) ExpireDue(ctx context.Context, limit int) (int64, error) {
+	tag, err := r.DB.Exec(ctx, fmt.Sprintf(cancelSQL, `SELECT id FROM orders
+		WHERE status = 'PENDING_PAYMENT' AND expires_at <= now()
+		ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED`), limit)
+	return tag.RowsAffected(), err
+}
+
+func (r OrderRepo) Pending(ctx context.Context, limit int) ([]domain.OutboxMessage, error) {
+	rows, err := r.DB.Query(ctx, `SELECT id, aggregate_id::text, payload::text FROM outbox
+		WHERE published_at IS NULL ORDER BY id LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.OutboxMessage, error) {
+		var m domain.OutboxMessage
+		var payload string
+		err := row.Scan(&m.ID, &m.Key, &payload)
+		m.Payload = []byte(payload)
+		return m, err
+	})
+}
+
+func (r OrderRepo) MarkPublished(ctx context.Context, ids []int64) error {
+	_, err := r.DB.Exec(ctx, `UPDATE outbox SET published_at = now() WHERE id = ANY($1)`, ids)
+	return err
+}
+
 func (r OrderRepo) Get(ctx context.Context, id, userID string) (domain.Order, error) {
 	var o domain.Order
 	err := r.DB.QueryRow(ctx, `

@@ -76,7 +76,7 @@ services:
   inventory-service:
     <<: *service
     build: {context: ., dockerfile: deployments/Dockerfile, args: {SERVICE: inventory-service}}
-    environment: {PORT: "8081", DB_URL: "postgres://inventory:${POSTGRES_PASSWORD:-flashsale_dev}@inventory-db:5432/inventory_db?sslmode=disable", ADMIN_TOKEN: "${ADMIN_TOKEN:-dev-admin-token}", DB_ADDR: "inventory-db:5432", REDIS_ADDR: "redis:6379", KAFKA_ADDR: "redpanda:9092"}
+    environment: {PORT: "8081", RESERVATION_TTL: "${RESERVATION_TTL:-15m}", DB_URL: "postgres://inventory:${POSTGRES_PASSWORD:-flashsale_dev}@inventory-db:5432/inventory_db?sslmode=disable", ADMIN_TOKEN: "${ADMIN_TOKEN:-dev-admin-token}", DB_ADDR: "inventory-db:5432", REDIS_ADDR: "redis:6379", KAFKA_ADDR: "redpanda:9092"}
     depends_on:
       inventory-db: {condition: service_healthy}
       redis: {condition: service_healthy}

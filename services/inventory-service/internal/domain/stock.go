@@ -10,6 +10,7 @@ var (
 	ErrSoldOut      = errors.New("stok habis")
 	ErrAlreadyOwned = errors.New("user sudah membeli")
 	ErrSaleInactive = errors.New("flash sale tidak aktif")
+	ErrCancelled    = errors.New("order sudah dibatalkan, pakai Idempotency-Key baru")
 	ErrSaleNotFound = errors.New("flash sale tidak ditemukan")
 )
 

@@ -127,4 +127,7 @@ func TestReleaseIdempotentAndWarmUpKeepsStock(t *testing.T) {
 	if released.Load() != 1 || stockOf(t, rdb, id) != 1 {
 		t.Fatalf("released=%d stok=%d", released.Load(), stockOf(t, rdb, id))
 	}
+	if err := reserve(s, id, "o1", "u1"); !errors.Is(err, domain.ErrCancelled) || stockOf(t, rdb, id) != 1 {
+		t.Fatal("order batal tidak boleh memotong stok lagi:", err)
+	}
 }

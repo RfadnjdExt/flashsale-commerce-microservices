@@ -14,6 +14,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"flashsale/pkg/shared/config"
+	"flashsale/pkg/shared/consumer"
 	"flashsale/pkg/shared/events"
 	"flashsale/pkg/shared/health"
 	"flashsale/pkg/shared/server"
@@ -53,7 +54,24 @@ func run() error {
 	}
 	defer kc.Close()
 
+	sub, err := kgo.NewClient(
+		kgo.SeedBrokers(config.Get("KAFKA_ADDR", "localhost:19092")),
+		kgo.ConsumerGroup("inventory-service"),
+		kgo.ConsumeTopics(events.TopicOrders),
+		kgo.DisableAutoCommit(),
+	)
+	if err != nil {
+		return err
+	}
+	defer sub.Close()
+
 	store := redisstore.New(rdb, "fs:outbox")
+	settle := usecase.Settle{Ledger: postgres.Ledger{DB: db}, Stock: store}
+	consumerDone := make(chan struct{})
+	go func() {
+		defer close(consumerDone)
+		consumer.Consumer{Client: sub, Handle: settle.Handle, DeadLetter: consumer.DeadLetterTo(kc)}.Run(ctx)
+	}()
 	relayDone := make(chan struct{})
 	go func() {
 		defer close(relayDone)
@@ -72,5 +90,6 @@ func run() error {
 	err = server.Run(":"+config.Get("PORT", "8081"), mux)
 	stop()
 	<-relayDone
+	<-consumerDone
 	return err
 }

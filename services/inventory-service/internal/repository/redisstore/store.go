@@ -39,7 +39,7 @@ func New(rdb *redis.Client, stream string) *Store { return &Store{rdb, stream} }
 // Hash tag {id} menaruh key satu sale di slot yang sama.
 func keys(saleID string) []string {
 	p := "fs:{" + saleID + "}:"
-	return []string{p + "meta", p + "buyers", p + "reservations"}
+	return []string{p + "meta", p + "buyers", p + "reservations", p + "cancelled"}
 }
 
 func (s *Store) Load(ctx context.Context, sale domain.Sale) (bool, error) {
@@ -67,6 +67,8 @@ func (s *Store) Reserve(ctx context.Context, r domain.ReserveRequest, eventID st
 		return nil, domain.ErrAlreadyOwned
 	case -3:
 		return nil, domain.ErrSaleInactive
+	case -4:
+		return nil, domain.ErrCancelled
 	default:
 		return nil, fmt.Errorf("kode script tidak dikenal: %d", code)
 	}

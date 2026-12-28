@@ -29,6 +29,23 @@ func Register(mux *http.ServeMux, uc usecase.Orders) {
 		reply(w, http.StatusAccepted, o)
 	})
 
+	mux.HandleFunc("POST /api/v1/orders/{id}/pay", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Result string `json:"result"`
+		}
+		err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body)
+		if err != nil || (body.Result != "success" && body.Result != "failed") {
+			reply(w, http.StatusBadRequest, map[string]string{"error": `result harus "success" atau "failed"`})
+			return
+		}
+		o, err := uc.Pay(r.Context(), r.PathValue("id"), r.Header.Get("X-User-ID"), body.Result == "success")
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		reply(w, http.StatusOK, o)
+	})
+
 	mux.HandleFunc("GET /api/v1/orders/{id}", func(w http.ResponseWriter, r *http.Request) {
 		o, err := uc.Get(r.Context(), r.PathValue("id"), r.Header.Get("X-User-ID"))
 		if err != nil {
@@ -49,6 +66,8 @@ func fail(w http.ResponseWriter, err error) {
 		code, msg = http.StatusBadRequest, err.Error()
 	case errors.Is(err, domain.ErrNotFound):
 		code, msg = http.StatusNotFound, err.Error()
+	case errors.Is(err, domain.ErrNotPayable):
+		code, msg = http.StatusConflict, err.Error()
 	default:
 		slog.Error("request gagal", "err", err)
 	}

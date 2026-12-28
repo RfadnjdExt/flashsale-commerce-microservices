@@ -1,4 +1,6 @@
--- KEYS: meta, buyers, reservations; ARGV: order_id
+-- KEYS: meta, buyers, reservations, cancelled; ARGV: order_id
+-- Tandai batal agar order_id yang sama tidak bisa memotong stok lagi.
+redis.call('SADD', KEYS[4], ARGV[1])
 local prev = redis.call('HGET', KEYS[3], ARGV[1])
 if not prev then return 0 end
 local user = cjson.decode(prev).user_id

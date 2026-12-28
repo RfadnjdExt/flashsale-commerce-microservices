@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"flashsale/pkg/shared/events"
 )
 
 type Status string
@@ -15,9 +17,10 @@ const (
 )
 
 var (
-	ErrNotFound = errors.New("order tidak ditemukan")
-	// ErrPermanent menandai pesan yang tidak akan berhasil walau diulang (masuk DLQ).
-	ErrPermanent = errors.New("data order tidak valid")
+	ErrNotFound   = errors.New("order tidak ditemukan")
+	ErrNotPayable = errors.New("order tidak bisa dibayar (batal, lunas, atau kedaluwarsa)")
+	// ErrPermanent: pesan yang percuma diulang (masuk DLQ).
+	ErrPermanent = events.ErrPermanent
 )
 
 type Order struct {
@@ -48,4 +51,24 @@ type OrderRepository interface {
 	// Save harus idempoten karena Kafka bersifat at-least-once.
 	Save(ctx context.Context, o Order) error
 	Get(ctx context.Context, orderID, userID string) (Order, error)
+	// Pay dan Cancel hanya berlaku dari PENDING_PAYMENT.
+	Pay(ctx context.Context, orderID, userID string) (bool, error)
+	// Cancel dan ExpireDue menulis outbox dalam transaksi yang sama.
+	Cancel(ctx context.Context, orderID, userID string) (bool, error)
+	ExpireDue(ctx context.Context, limit int) (int64, error)
+}
+
+type OutboxMessage struct {
+	ID      int64
+	Key     string
+	Payload []byte
+}
+
+type Outbox interface {
+	Pending(ctx context.Context, limit int) ([]OutboxMessage, error)
+	MarkPublished(ctx context.Context, ids []int64) error
+}
+
+type Publisher interface {
+	Publish(ctx context.Context, msgs []OutboxMessage) error
 }

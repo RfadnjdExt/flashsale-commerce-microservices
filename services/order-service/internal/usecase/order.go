@@ -35,3 +35,29 @@ func (u Orders) Checkout(ctx context.Context, userID, key, saleID string, qty in
 func (u Orders) Get(ctx context.Context, orderID, userID string) (domain.Order, error) {
 	return u.Repo.Get(ctx, orderID, userID)
 }
+
+// Pay mensimulasikan hasil dari payment gateway.
+func (u Orders) Pay(ctx context.Context, orderID, userID string, success bool) (domain.Order, error) {
+	var changed bool
+	var err error
+	if success {
+		changed, err = u.Repo.Pay(ctx, orderID, userID)
+	} else {
+		changed, err = u.Repo.Cancel(ctx, orderID, userID)
+	}
+	if err != nil {
+		return domain.Order{}, err
+	}
+	o, err := u.Repo.Get(ctx, orderID, userID)
+	if err != nil {
+		return o, err
+	}
+	want := domain.Cancelled
+	if success {
+		want = domain.Paid
+	}
+	if !changed && o.Status != want { // permintaan ulang dianggap berhasil
+		return o, domain.ErrNotPayable
+	}
+	return o, nil
+}

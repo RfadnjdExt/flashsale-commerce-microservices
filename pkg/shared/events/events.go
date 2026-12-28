@@ -1,7 +1,13 @@
 // Package events adalah kontrak event antar-service.
 package events
 
-import "time"
+import (
+	"errors"
+	"time"
+)
+
+// ErrPermanent menandai pesan yang tidak akan berhasil walau diulang (masuk DLQ).
+var ErrPermanent = errors.New("pesan tidak valid")
 
 const (
 	// Satu topic, key = order_id, sehingga urutan event per order terjaga.

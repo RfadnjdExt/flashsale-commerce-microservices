@@ -10,10 +10,16 @@ Platform e-commerce flash sale high-throughput: Go, PostgreSQL, Redis, Redpanda.
 | `/health`, graceful shutdown, routing gateway | Ada |
 | Inventory: warm-up, Lua reserve/release, outbox relay | Ada |
 | Order: checkout, worker idempoten, DLQ | Ada |
-| Saga pembatalan, rate limiter | Belum (desain di bawah) |
+| Saga: simulasi bayar, expiry, rollback stok, `sold_count` | Ada |
+| Rate limiter | Belum |
 | Skrip k6 | Ada, baru bisa lulus setelah checkout diimplementasikan |
 
-Hasil load test belum dicantumkan di sini.
+Hasil k6 (5.000 VU, 100 stok; Docker 8 CPU, ±3,7 GB, k6 di mesin yang sama), diukur sebelum saga ditambahkan:
+
+| Putaran | Order | Error | p95 | p99 |
+|---|---|---|---|---|
+| Setelah container dibuat ulang | 100 | 0% | 1,36 s | 1,85 s |
+| Putaran kedua | 100 | 0% | 205 ms | 297 ms |
 
 ## Quick start
 
@@ -118,7 +124,7 @@ Jika stok dikurangi di Redis lalu proses mati sebelum publish ke Kafka, stok hil
 
 - Redis memakai `appendfsync always` demi durabilitas, dengan biaya throughput. Replikasi Redis bersifat asinkron sehingga failover bisa kehilangan data; perlu rekonsiliasi dengan database.
 - Redis Cluster belum didukung: stream outbox global berada di luar slot key sale.
-- Relay harus satu instance. `sold_count` belum diperbarui (consumer belum ada), jadi jika data Redis hilang, warm-up ulang bisa overselling.
+- Relay harus satu instance. `sold_count` diperbarui secara asinkron; bila data Redis hilang saat consumer tertinggal, warm-up ulang masih bisa overselling.
 - `X-User-ID` bisa dipalsukan; produksi perlu JWT. Rate limit yang hanya per IP akan memblokir k6 (satu IP).
 - Endpoint warm-up harus dibatasi untuk admin, dan tidak boleh me-reset stok sale yang sedang berjalan.
 

@@ -48,7 +48,7 @@ func fail(w http.ResponseWriter, err error) {
 		code, msg = http.StatusBadRequest, err.Error()
 	case errors.Is(err, domain.ErrSaleNotFound):
 		code, msg = http.StatusNotFound, err.Error()
-	case errors.Is(err, domain.ErrSoldOut), errors.Is(err, domain.ErrAlreadyOwned), errors.Is(err, domain.ErrSaleInactive):
+	case errors.Is(err, domain.ErrSoldOut), errors.Is(err, domain.ErrAlreadyOwned), errors.Is(err, domain.ErrSaleInactive), errors.Is(err, domain.ErrCancelled):
 		code, msg = http.StatusConflict, err.Error()
 	default:
 		slog.Error("request gagal", "err", err)

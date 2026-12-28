@@ -6,18 +6,21 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"flashsale/pkg/shared/config"
+	"flashsale/pkg/shared/consumer"
 	"flashsale/pkg/shared/events"
 	"flashsale/pkg/shared/health"
 	"flashsale/pkg/shared/server"
 	delivery "flashsale/services/order-service/internal/delivery/http"
-	worker "flashsale/services/order-service/internal/delivery/kafka"
 	"flashsale/services/order-service/internal/repository/inventory"
+	"flashsale/services/order-service/internal/repository/kafka"
 	"flashsale/services/order-service/internal/repository/postgres"
 	"flashsale/services/order-service/internal/usecase"
 )
@@ -50,12 +53,12 @@ func run() error {
 	defer kc.Close()
 
 	repo := postgres.OrderRepo{DB: db}
-	w := worker.Worker{Client: kc, Repo: repo, DeadLetter: func(ctx context.Context, key, value []byte, reason error) error {
-		return kc.ProduceSync(ctx, &kgo.Record{Topic: events.TopicOrdersDLQ, Key: key, Value: value,
-			Headers: []kgo.RecordHeader{{Key: "error", Value: []byte(reason.Error())}}}).FirstErr()
-	}}
-	done := make(chan struct{})
-	go func() { defer close(done); w.Run(ctx) }()
+	jobs := usecase.Jobs{Repo: repo, Outbox: repo, Publisher: kafka.Publisher{Client: kc}}
+	c := consumer.Consumer{Client: kc, Handle: usecase.Persist{Repo: repo}.Handle, DeadLetter: consumer.DeadLetterTo(kc)}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); c.Run(ctx) }()
+	go func() { defer wg.Done(); jobs.Run(ctx, time.Second) }()
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /health", health.Handler("order-service", map[string]string{
@@ -67,6 +70,6 @@ func run() error {
 
 	err = server.Run(":"+config.Get("PORT", "8082"), mux)
 	stop()
-	<-done
+	wg.Wait()
 	return err
 }
