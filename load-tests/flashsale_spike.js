@@ -24,7 +24,9 @@ export const options = {
 };
 
 export function setup() {
-  const res = http.post(`${BASE}/api/v1/flash-sales/${SALE}/warmup`);
+  const res = http.post(`${BASE}/api/v1/flash-sales/${SALE}/warmup`, null, {
+    headers: { 'X-Admin-Token': __ENV.ADMIN_TOKEN || 'dev-admin-token' },
+  });
   if (res.status !== 200) exec.test.abort(`warm-up gagal: HTTP ${res.status}`);
 }
 

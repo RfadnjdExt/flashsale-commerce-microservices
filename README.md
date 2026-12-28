@@ -8,7 +8,8 @@ Platform e-commerce flash sale high-throughput: Go, PostgreSQL, Redis, Redpanda.
 |---|---|
 | Struktur monorepo, Compose, Makefile, migrasi | Ada |
 | `/health`, graceful shutdown, routing gateway | Ada |
-| Rate limiter, Lua reservation, worker, saga | Belum (desain di bawah) |
+| Inventory: warm-up, Lua reserve/release, outbox relay | Ada |
+| Checkout, worker order, saga, rate limiter | Belum (desain di bawah) |
 | Skrip k6 | Ada, baru bisa lulus setelah checkout diimplementasikan |
 
 Target **0 overselling** dan latensi rendah **belum dibuktikan**.
@@ -115,13 +116,14 @@ Jika stok dikurangi di Redis lalu proses mati sebelum publish ke Kafka, stok hil
 ### Batasan
 
 - Redis memakai `appendfsync always` demi durabilitas, dengan biaya throughput. Replikasi Redis bersifat asinkron sehingga failover bisa kehilangan data; perlu rekonsiliasi dengan database.
-- Di Redis Cluster, semua key dalam script harus satu slot (hash tag `{sale_id}`).
+- Redis Cluster belum didukung: stream outbox global berada di luar slot key sale.
+- Relay harus satu instance. `sold_count` belum diperbarui (consumer belum ada), jadi jika data Redis hilang, warm-up ulang bisa overselling.
 - `X-User-ID` bisa dipalsukan; produksi perlu JWT. Rate limit yang hanya per IP akan memblokir k6 (satu IP).
 - Endpoint warm-up harus dibatasi untuk admin, dan tidak boleh me-reset stok sale yang sedang berjalan.
 
 ## Roadmap
 
-1. Inventory: warm-up, Lua reserve/release, outbox relay, test konkurensi.
+1. ~~Inventory: warm-up, Lua reserve/release, outbox relay, test konkurensi.~~
 2. Order: checkout, worker + DLQ.
 3. Saga: simulasi pembayaran, expiry sweeper.
 4. Gateway: rate limiter.

@@ -1,5 +1,5 @@
 COMPOSE := docker compose
-.PHONY: up down clean logs ps migrate seed load-test verify test
+.PHONY: test-integration up down clean logs ps migrate seed load-test verify test
 
 up:
 	$(COMPOSE) up -d --build --wait api-gateway
@@ -22,3 +22,5 @@ verify:
 	$(COMPOSE) exec -T order-db psql -U orders -d order_db -c "SELECT count(*) AS active_orders, count(*) <= 100 AS no_oversell FROM orders WHERE status <> 'CANCELLED';"
 test:
 	go vet ./... && go test ./...
+test-integration:
+	docker run --rm --network flashsale_default -v "$(CURDIR):/src" -w /src -e TEST_REDIS_ADDR=redis:6379 golang:1.26-alpine go test -count=1 -v ./services/inventory-service/...
