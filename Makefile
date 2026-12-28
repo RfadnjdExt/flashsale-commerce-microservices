@@ -19,8 +19,8 @@ seed:
 load-test:
 	$(COMPOSE) run --rm k6
 verify:
-	$(COMPOSE) exec -T order-db psql -U orders -d order_db -c "SELECT count(*) AS active_orders, count(*) <= 100 AS no_oversell FROM orders WHERE status <> 'CANCELLED';"
+	$(COMPOSE) exec -T order-db psql -U orders -d order_db -c "SELECT flash_sale_id, count(*) AS active_orders, count(*) <= 100 AS no_oversell FROM orders WHERE status <> 'CANCELLED' GROUP BY 1;"
 test:
 	go vet ./... && go test ./...
 test-integration:
-	docker run --rm --network flashsale_default -v "$(CURDIR):/src" -w /src -e TEST_REDIS_ADDR=redis:6379 golang:1.26-alpine go test -count=1 -v ./services/inventory-service/...
+	docker run --rm --network flashsale_default -v "$(CURDIR):/src" -w /src -e TEST_REDIS_ADDR=redis:6379 -e TEST_ORDER_DB_URL=postgres://orders:flashsale_dev@order-db:5432/order_db golang:1.26-alpine go test -count=1 ./...

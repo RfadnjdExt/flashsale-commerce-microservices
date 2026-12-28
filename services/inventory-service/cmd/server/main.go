@@ -39,7 +39,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	db, err := pgxpool.New(ctx, config.Get("DB_URL", "postgres://inventory:flashsale_dev@localhost:5433/inventory_db"))
+	db, err := pgxpool.New(ctx, config.Get("DB_URL", "postgres://inventory:flashsale_dev@localhost:15433/inventory_db"))
 	if err != nil {
 		return err
 	}
@@ -62,7 +62,7 @@ func run() error {
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /health", health.Handler("inventory-service", map[string]string{
-		"postgres": config.Get("DB_ADDR", "localhost:5433"),
+		"postgres": config.Get("DB_ADDR", "localhost:15433"),
 		"redis":    config.Get("REDIS_ADDR", "localhost:6379"),
 		"kafka":    config.Get("KAFKA_ADDR", "localhost:19092"),
 	}))

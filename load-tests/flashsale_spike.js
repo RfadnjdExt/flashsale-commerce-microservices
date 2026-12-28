@@ -1,18 +1,19 @@
 // 5.000 user berebut 100 stok; kedatangan disebar dalam 5 detik.
-// Butuh endpoint checkout & warm-up (tahap 2); sebelum itu test ini akan GAGAL.
+// Ulangi test dengan SALE_ID baru: pembeli lama tetap tercatat di Redis.
 import http from 'k6/http';
 import exec from 'k6/execution';
 import { sleep } from 'k6';
 import { Counter, Rate } from 'k6/metrics';
 
 const BASE = __ENV.BASE_URL || 'http://localhost:8080';
-const SALE = '22222222-2222-2222-2222-222222222222';
+const SALE = __ENV.SALE_ID || '22222222-2222-2222-2222-222222222222';
 const accepted = new Counter('orders_accepted');
 const unexpected = new Rate('unexpected_responses');
 
 http.setResponseCallback(http.expectedStatuses({ min: 200, max: 299 }, 409));
 
 export const options = {
+  discardResponseBodies: true, // hemat memori k6 pada 5.000 VU
   scenarios: {
     spike: { executor: 'per-vu-iterations', vus: 5000, iterations: 1, maxDuration: '60s' },
   },

@@ -6,6 +6,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"time"
 
 	"flashsale/pkg/shared/config"
 	"flashsale/pkg/shared/health"
@@ -20,6 +21,7 @@ func proxy(raw string) http.Handler {
 	p := httputil.NewSingleHostReverseProxy(u)
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.MaxIdleConnsPerHost = 512
+	t.IdleConnTimeout = 30 * time.Second
 	p.Transport = t
 	return p
 }

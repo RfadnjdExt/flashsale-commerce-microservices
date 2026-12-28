@@ -9,10 +9,11 @@ Platform e-commerce flash sale high-throughput: Go, PostgreSQL, Redis, Redpanda.
 | Struktur monorepo, Compose, Makefile, migrasi | Ada |
 | `/health`, graceful shutdown, routing gateway | Ada |
 | Inventory: warm-up, Lua reserve/release, outbox relay | Ada |
-| Checkout, worker order, saga, rate limiter | Belum (desain di bawah) |
+| Order: checkout, worker idempoten, DLQ | Ada |
+| Saga pembatalan, rate limiter | Belum (desain di bawah) |
 | Skrip k6 | Ada, baru bisa lulus setelah checkout diimplementasikan |
 
-Target **0 overselling** dan latensi rendah **belum dibuktikan**.
+Hasil load test belum dicantumkan di sini.
 
 ## Quick start
 
@@ -124,7 +125,7 @@ Jika stok dikurangi di Redis lalu proses mati sebelum publish ke Kafka, stok hil
 ## Roadmap
 
 1. ~~Inventory: warm-up, Lua reserve/release, outbox relay, test konkurensi.~~
-2. Order: checkout, worker + DLQ.
+2. ~~Order: checkout, worker + DLQ.~~
 3. Saga: simulasi pembayaran, expiry sweeper.
 4. Gateway: rate limiter.
 5. Load test dan publikasikan hasil terukur.
