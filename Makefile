@@ -16,8 +16,9 @@ migrate:
 	$(COMPOSE) run --rm migrate-order
 seed:
 	$(COMPOSE) exec -T inventory-db psql -v ON_ERROR_STOP=1 -U inventory -d inventory_db < deployments/seed/inventory.sql
+# Flash sale baru tiap test, karena pembeli lama tetap tercatat.
 load-test:
-	$(COMPOSE) run --rm k6
+	SALE=$$($(COMPOSE) exec -T inventory-db psql -qAt -v ON_ERROR_STOP=1 -U inventory -d inventory_db -c "INSERT INTO flash_sales (product_id, sale_price, total_stock, starts_at, ends_at) VALUES ('11111111-1111-1111-1111-111111111111', 999000, 100, now(), now() + interval '1 day') RETURNING id") && $(COMPOSE) run --rm -e SALE_ID=$$SALE k6
 verify:
 	$(COMPOSE) exec -T order-db psql -U orders -d order_db -c "SELECT flash_sale_id, count(*) AS active_orders, count(*) <= 100 AS no_oversell FROM orders WHERE status <> 'CANCELLED' GROUP BY 1;"
 test:

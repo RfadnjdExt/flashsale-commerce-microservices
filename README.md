@@ -2,36 +2,55 @@
 
 Platform e-commerce flash sale high-throughput: Go, PostgreSQL, Redis, Redpanda.
 
-## Status
+## Fitur
 
-| Bagian | Status |
-|---|---|
-| Struktur monorepo, Compose, Makefile, migrasi | Ada |
-| `/health`, graceful shutdown, routing gateway | Ada |
-| Inventory: warm-up, Lua reserve/release, outbox relay | Ada |
-| Order: checkout, worker idempoten, DLQ | Ada |
-| Saga: simulasi bayar, expiry, rollback stok, `sold_count` | Ada |
-| Rate limiter | Belum |
-| Skrip k6 | Ada, baru bisa lulus setelah checkout diimplementasikan |
-
-Hasil k6 (5.000 VU, 100 stok; Docker 8 CPU, ±3,7 GB, k6 di mesin yang sama), diukur sebelum saga ditambahkan:
-
-| Putaran | Order | Error | p95 | p99 |
-|---|---|---|---|---|
-| Setelah container dibuat ulang | 100 | 0% | 1,36 s | 1,85 s |
-| Putaran kedua | 100 | 0% | 205 ms | 297 ms |
+- Rate limiter token bucket (per IP dan per user) di API Gateway, dengan Redis tersendiri tanpa persistensi.
+- Pemotongan stok atomik dengan Redis Lua, outbox ke Redis Stream.
+- Order disimpan asinkron lewat Redpanda; consumer idempoten dengan DLQ.
+- Saga: simulasi pembayaran, kedaluwarsa otomatis, pengembalian stok.
 
 ## Quick start
+
+Butuh Docker dan `make` (di Windows: jalankan lewat WSL, atau panggil perintah `docker compose` di Makefile langsung).
 
 ```bash
 cp .env.example .env
 make up
 make migrate
 make seed
-curl localhost:8080/health
-# setelah tahap checkout selesai:
-make load-test && make verify
+make load-test
+make verify
+make test-integration
 ```
+
+## API
+
+| Method | Path | Keterangan |
+|---|---|---|
+| POST | `/api/v1/flash-sales/{id}/warmup` | Header `X-Admin-Token` |
+| POST | `/api/v1/checkout` | Header `X-User-ID`, `Idempotency-Key`; body `{"flash_sale_id":"...","quantity":1}` |
+| GET | `/api/v1/orders/{id}` | Header `X-User-ID` |
+| POST | `/api/v1/orders/{id}/pay` | Body `{"result":"success"}` atau `"failed"` |
+
+Checkout membalas `202`, `409` (habis/sudah beli/batal), atau `429` (rate limit).
+
+## Hasil load test
+
+k6: 5.000 virtual user berebut 100 stok, kedatangan disebar dalam 5 detik. Mesin: Docker 8 CPU, ±3,7 GB memori, k6 di mesin yang sama. **Semua putaran menghasilkan tepat 100 order diterima.**
+
+### Pengaruh rate limiter (setelah satu putaran pemanasan)
+
+| Konfigurasi | p95, 3 putaran | Limiter gagal |
+|---|---|---|
+| Limiter dengan Redis terpisah (dipakai) | 217 / 66 / 38 ms | 0 |
+| Limiter berbagi Redis stok | 663 / 158 / 213 ms | 352 / 0 / 54 |
+| Limiter dimatikan | 36 / 37 / 153 ms | - |
+
+Saat berbagi Redis, setiap request menambah tulisan AOF. Latency monitor Redis mencatat penulisan ke disk tertahan hingga 7 detik, sehingga limiter melewati batas waktu dan meloloskan request.
+
+### Lonjakan pertama masih belum konsisten
+
+Putaran tanpa pemanasan (sebagian sebelum limiter dipisah) mencatat p95 antara 773 ms dan 5,25 s, di atas target 500 ms. Latensi juga sangat dipengaruhi kondisi mesin dan disk Docker. Angka hangat di atas tidak mewakili lonjakan pertama.
 
 ## Struktur
 
@@ -57,7 +76,8 @@ flowchart LR
   G --> O[Order Service]
   G --> I[Inventory Service]
   O -->|reserve, internal| I
-  G -.-> R[(Redis)]
+  G -.-> RL[(Redis limiter)]
+  I -.-> R[(Redis stok)]
   I -->|Lua| R
   I -->|relay outbox| K[[Redpanda<br/>orders.events]]
   K --> O
@@ -122,16 +142,10 @@ Jika stok dikurangi di Redis lalu proses mati sebelum publish ke Kafka, stok hil
 
 ### Batasan
 
-- Redis memakai `appendfsync always` demi durabilitas, dengan biaya throughput. Replikasi Redis bersifat asinkron sehingga failover bisa kehilangan data; perlu rekonsiliasi dengan database.
-- Redis Cluster belum didukung: stream outbox global berada di luar slot key sale.
-- Relay harus satu instance. `sold_count` diperbarui secara asinkron; bila data Redis hilang saat consumer tertinggal, warm-up ulang masih bisa overselling.
-- `X-User-ID` bisa dipalsukan; produksi perlu JWT. Rate limit yang hanya per IP akan memblokir k6 (satu IP).
-- Endpoint warm-up harus dibatasi untuk admin, dan tidak boleh me-reset stok sale yang sedang berjalan.
-
-## Roadmap
-
-1. ~~Inventory: warm-up, Lua reserve/release, outbox relay, test konkurensi.~~
-2. ~~Order: checkout, worker + DLQ.~~
-3. Saga: simulasi pembayaran, expiry sweeper.
-4. Gateway: rate limiter.
-5. Load test dan publikasikan hasil terukur.
+- `X-User-ID` tidak diautentikasi. Bot bisa mengganti-ganti ID, sehingga hanya terkena limit per IP (default longgar, 2.000 req/detik, agar k6 dari satu IP tidak terblokir). Produksi perlu JWT dan limit IP yang lebih ketat.
+- Rate limiter bersifat fail-open bila Redis gagal.
+- Redis memakai `appendfsync always`. Failover replika bisa kehilangan data; `sold_count` diperbarui asinkron, jadi warm-up ulang setelah kehilangan data masih bisa overselling.
+- Relay outbox dan sweeper dirancang untuk satu instance.
+- Pengembalian stok tidak instan (sekitar 1–2 detik setelah pembatalan).
+- Redis Cluster belum didukung: stream outbox global berada di slot lain.
+- Pembayaran hanya simulasi.

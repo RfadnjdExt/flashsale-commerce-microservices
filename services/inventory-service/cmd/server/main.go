@@ -45,7 +45,7 @@ func run() error {
 		return err
 	}
 	defer db.Close()
-	rdb := redis.NewClient(&redis.Options{Addr: config.Get("REDIS_ADDR", "localhost:6379"), PoolSize: 200})
+	rdb := redis.NewClient(&redis.Options{Addr: config.Get("REDIS_ADDR", "localhost:6379"), PoolSize: 64, MinIdleConns: 64}) // dibuka sebelum lonjakan datang
 	defer rdb.Close()
 	kc, err := kgo.NewClient(kgo.SeedBrokers(config.Get("KAFKA_ADDR", "localhost:19092")),
 		kgo.RecordDeliveryTimeout(10*time.Second))
