@@ -110,7 +110,7 @@ services:
   api-gateway:
     <<: *service
     build: {context: ., dockerfile: deployments/Dockerfile, args: {SERVICE: api-gateway}}
-    environment: {PORT: "8080", LIMITER_REDIS_ADDR: "${LIMITER_REDIS_ADDR:-redis-limiter:6379}", RATE_LIMIT_ENABLED: "${RATE_LIMIT_ENABLED:-true}", RATE_IP_RPS: "${RATE_IP_RPS:-2000}", RATE_IP_BURST: "${RATE_IP_BURST:-10000}", RATE_USER_RPS: "${RATE_USER_RPS:-1}", RATE_USER_BURST: "${RATE_USER_BURST:-5}", REDIS_ADDR: "redis:6379", INVENTORY_URL: "http://inventory-service:8081", ORDER_URL: "http://order-service:8082"}
+    environment: {PORT: "8080", JWT_SECRET: "${JWT_SECRET:-dev-only-jwt-secret-jangan-dipakai-produksi}", LIMITER_REDIS_ADDR: "${LIMITER_REDIS_ADDR:-redis-limiter:6379}", RATE_LIMIT_ENABLED: "${RATE_LIMIT_ENABLED:-true}", RATE_IP_RPS: "${RATE_IP_RPS:-2000}", RATE_IP_BURST: "${RATE_IP_BURST:-10000}", RATE_USER_RPS: "${RATE_USER_RPS:-1}", RATE_USER_BURST: "${RATE_USER_BURST:-5}", REDIS_ADDR: "redis:6379", INVENTORY_URL: "http://inventory-service:8081", ORDER_URL: "http://order-service:8082"}
     ports: ["8080:8080"]
     depends_on:
       redis-limiter: {condition: service_healthy}
@@ -142,7 +142,7 @@ services:
     ulimits:
       nofile: 65536
     volumes: ["./load-tests:/scripts:ro"]
-    environment: {BASE_URL: "http://api-gateway:8080", ADMIN_TOKEN: "${ADMIN_TOKEN:-dev-admin-token}"}
+    environment: {BASE_URL: "http://api-gateway:8080", JWT_SECRET: "${JWT_SECRET:-dev-only-jwt-secret-jangan-dipakai-produksi}", ADMIN_TOKEN: "${ADMIN_TOKEN:-dev-admin-token}"}
     command: ["run", "/scripts/flashsale_spike.js"]
 
 volumes:

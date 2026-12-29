@@ -9,6 +9,7 @@ Platform e-commerce flash sale high-throughput: Go, PostgreSQL, Redis, Redpanda.
 - Rate limiter token bucket (per IP dan per user) di API Gateway, dengan Redis tersendiri tanpa persistensi.
 - Pemotongan stok atomik dengan Redis Lua, outbox ke Redis Stream.
 - Order disimpan asinkron lewat Redpanda; consumer idempoten dengan DLQ.
+- Autentikasi JWT (HS256) di gateway; `X-User-ID` dari klien dibuang.
 - Saga: simulasi pembayaran, kedaluwarsa otomatis, pengembalian stok.
 
 ## Quick start
@@ -30,15 +31,17 @@ make test-integration
 | Method | Path | Keterangan |
 |---|---|---|
 | POST | `/api/v1/flash-sales/{id}/warmup` | Header `X-Admin-Token` |
-| POST | `/api/v1/checkout` | Header `X-User-ID`, `Idempotency-Key`; body `{"flash_sale_id":"...","quantity":1}` |
-| GET | `/api/v1/orders/{id}` | Header `X-User-ID` |
-| POST | `/api/v1/orders/{id}/pay` | Body `{"result":"success"}` atau `"failed"` |
+| POST | `/api/v1/checkout` | JWT, header `Idempotency-Key`; body `{"flash_sale_id":"...","quantity":1}` |
+| GET | `/api/v1/orders/{id}` | JWT |
+| POST | `/api/v1/orders/{id}/pay` | JWT; body `{"result":"success"}` atau `"failed"` |
+
+JWT dikirim sebagai `Authorization: Bearer <token>`. Untuk development: `make token SUB=alice`.
 
 Checkout membalas `202`, `409` (habis/sudah beli/batal), atau `429` (rate limit).
 
 ## Hasil load test
 
-k6: 5.000 virtual user berebut 100 stok, kedatangan disebar dalam 5 detik. Mesin: Docker 8 CPU, ±3,7 GB memori, k6 di mesin yang sama. **Semua putaran menghasilkan tepat 100 order diterima.**
+k6: 5.000 virtual user berebut 100 stok, kedatangan disebar dalam 5 detik. Mesin: Docker 8 CPU, ±3,7 GB memori, k6 di mesin yang sama. Diukur sebelum autentikasi JWT ditambahkan. **Semua putaran menghasilkan tepat 100 order diterima.**
 
 ### Pengaruh rate limiter (setelah satu putaran pemanasan)
 
@@ -144,7 +147,7 @@ Jika stok dikurangi di Redis lalu proses mati sebelum publish ke Kafka, stok hil
 
 ### Batasan
 
-- `X-User-ID` tidak diautentikasi. Bot bisa mengganti-ganti ID, sehingga hanya terkena limit per IP (default longgar, 2.000 req/detik, agar k6 dari satu IP tidak terblokir). Produksi perlu JWT dan limit IP yang lebih ketat.
+- Belum ada layanan login: token HS256 dibuat dengan secret bersama dan tidak bisa dicabut sebelum kedaluwarsa. Order Service mempercayai `X-User-ID` dari jaringan internal. Limit per IP masih longgar (2.000 req/detik) agar k6 tidak terblokir.
 - Rate limiter bersifat fail-open bila Redis gagal.
 - Redis memakai `appendfsync always`. Failover replika bisa kehilangan data; `sold_count` diperbarui asinkron, jadi warm-up ulang setelah kehilangan data masih bisa overselling.
 - Relay outbox dan sweeper dirancang untuk satu instance.

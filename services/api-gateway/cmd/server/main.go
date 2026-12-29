@@ -49,6 +49,13 @@ func main() {
 	inventory := proxy(config.Get("INVENTORY_URL", "http://localhost:8081"))
 	order := proxy(config.Get("ORDER_URL", "http://localhost:8082"))
 
+	secret := []byte(config.Get("JWT_SECRET", ""))
+	if len(secret) < 32 {
+		slog.Error("JWT_SECRET wajib diisi, minimal 32 byte")
+		os.Exit(1)
+	}
+	verify := func(token string) (string, error) { return usecase.Verify(secret, token, time.Now()) }
+
 	rdb := redis.NewClient(&redis.Options{Addr: limiterAddr, PoolSize: 64, MinIdleConns: 64}) // dibuka sebelum lonjakan datang
 	defer rdb.Close()
 	limit := usecase.Limit{
@@ -60,9 +67,9 @@ func main() {
 	mux := http.NewServeMux()
 	if config.Get("RATE_LIMIT_ENABLED", "true") == "false" {
 		slog.Warn("rate limiter dimatikan")
-		mux.Handle("/api/", api)
+		mux.Handle("/api/", delivery.Authenticate(verify, api))
 	} else {
-		mux.Handle("/api/", delivery.RateLimit(limit, api))
+		mux.Handle("/api/", delivery.Authenticate(verify, delivery.RateLimit(limit, api)))
 	}
 	mux.Handle("GET /health", health.Handler("api-gateway", map[string]string{
 		"redis": limiterAddr,
@@ -70,8 +77,8 @@ func main() {
 	api.Handle("/api/v1/products", inventory)
 	api.Handle("/api/v1/products/", inventory)
 	api.Handle("/api/v1/flash-sales/", inventory)
-	api.Handle("/api/v1/checkout", order)
-	api.Handle("/api/v1/orders/", order)
+	api.Handle("/api/v1/checkout", delivery.Require(order))
+	api.Handle("/api/v1/orders/", delivery.Require(order))
 
 	if err := server.Run(":"+config.Get("PORT", "8080"), mux); err != nil {
 		slog.Error("server error", "err", err)

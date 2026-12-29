@@ -1,5 +1,5 @@
 COMPOSE := docker compose
-.PHONY: test-integration up down clean logs ps migrate seed load-test verify test
+.PHONY: token test-integration up down clean logs ps migrate seed load-test verify test
 
 up:
 	$(COMPOSE) up -d --build --wait api-gateway
@@ -25,3 +25,6 @@ test:
 	go vet ./... && go test ./...
 test-integration:
 	docker run --rm --network flashsale_default -v "$(CURDIR):/src" -w /src -e TEST_REDIS_ADDR=redis:6379 -e TEST_INVENTORY_DB_URL=postgres://inventory:flashsale_dev@inventory-db:5432/inventory_db -e TEST_ORDER_DB_URL=postgres://orders:flashsale_dev@order-db:5432/order_db golang:1.26-alpine go test -count=1 ./...
+# make token SUB=alice
+token:
+	@docker run --rm -v "$(CURDIR):/src" -w /src golang:1.26-alpine go run ./services/api-gateway/cmd/token -sub $(SUB)

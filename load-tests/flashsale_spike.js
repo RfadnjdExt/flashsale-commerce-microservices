@@ -3,12 +3,22 @@
 import http from 'k6/http';
 import exec from 'k6/execution';
 import { sleep } from 'k6';
+import crypto from 'k6/crypto';
+import encoding from 'k6/encoding';
 import { Counter, Rate } from 'k6/metrics';
 
 const BASE = __ENV.BASE_URL || 'http://localhost:8080';
 const SALE = __ENV.SALE_ID || '22222222-2222-2222-2222-222222222222';
 const accepted = new Counter('orders_accepted');
 const unexpected = new Rate('unexpected_responses');
+
+const SECRET = __ENV.JWT_SECRET || 'dev-only-jwt-secret-jangan-dipakai-produksi';
+
+function token(sub) {
+  const enc = (o) => encoding.b64encode(JSON.stringify(o), 'rawurl');
+  const data = `${enc({ alg: 'HS256', typ: 'JWT' })}.${enc({ sub, exp: Math.floor(Date.now() / 1000) + 600 })}`;
+  return `${data}.${crypto.hmac('sha256', SECRET, data, 'base64rawurl')}`;
+}
 
 http.setResponseCallback(http.expectedStatuses({ min: 200, max: 299 }, 409));
 
@@ -35,7 +45,7 @@ export default function () {
   sleep(Math.random() * 5);
   const user = `user-${exec.vu.idInTest}`;
   const res = http.post(`${BASE}/api/v1/checkout`, JSON.stringify({ flash_sale_id: SALE, quantity: 1 }), {
-    headers: { 'Content-Type': 'application/json', 'X-User-ID': user, 'Idempotency-Key': `${user}-${SALE}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token(user)}`, 'Idempotency-Key': `${user}-${SALE}` },
     tags: { name: 'checkout' },
   });
   if (res.status === 202) accepted.add(1);
