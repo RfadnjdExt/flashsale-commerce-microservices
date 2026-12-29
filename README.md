@@ -1,5 +1,7 @@
 # flashsale-commerce-microservices
 
+[![CI](https://github.com/RfadnjdExt/flashsale-commerce-microservices/actions/workflows/ci.yml/badge.svg)](https://github.com/RfadnjdExt/flashsale-commerce-microservices/actions/workflows/ci.yml)
+
 Platform e-commerce flash sale high-throughput: Go, PostgreSQL, Redis, Redpanda.
 
 ## Fitur
